@@ -251,6 +251,9 @@ Streamlit App:
 Local URL: http://localhost:8501
 Network URL: http://192.168.1.12:8501
 
+[![Live Demo](https://img.shields.io/badge/Live-Demo-brightgreen?style=for-the-badge&logo=streamlit)](https://ai-powered-rag-system-for-legal-medical-document-q-a-2u6lmd6m9.streamlit.app)
+
+
 ---
 
 ## Author
