@@ -1,13 +1,17 @@
+
 import sys
 import os
 from pathlib import Path
+
+# Add project root to Python path
+BASE_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BASE_DIR))
+
 import streamlit as st
 import tempfile
 from gtts import gTTS
 from streamlit_mic_recorder import mic_recorder
 import whisper
-
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from src.ingestion import extract_pdf_text
 from src.chunker_data import chunk_documents
@@ -15,6 +19,7 @@ from src.embedder import build_domain_indexes
 from src.retriever import retrieve, load_model, load_index
 from src.LLM_chain import generate_answer
 from src.utils import check_empty_pdf, detect_language, setup_logger, validate_env
+
 
 
 # ------------------------
