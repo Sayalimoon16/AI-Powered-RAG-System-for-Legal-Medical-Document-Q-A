@@ -12,6 +12,7 @@ typesense
 langchain_openai
 langgraph
 langdetect
+streamlit
 
 # Evaluation
 ragas
