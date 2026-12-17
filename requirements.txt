@@ -1,3 +1,4 @@
+
 langchain
 langchain-core
 langchain-community
@@ -9,10 +10,16 @@ chromadb
 langchain-groq
 python-dotenv
 typesense
-langchain_openai
+langchain-openai
 langgraph
 langdetect
 streamlit
+groq
+
+# Voice Input and Output
+gTTS
+streamlit-mic-recorder
+openai-whisper
 
 # Evaluation
 ragas
