@@ -21,8 +21,7 @@ if not API_KEY:
 # -----------------------
 client = Groq(api_key=API_KEY)
 
-MODEL = "llama-3.1-8b-instant"
-
+MODEL = "openai/gpt-oss-20b"
 
 # -----------------------
 # Build Context
