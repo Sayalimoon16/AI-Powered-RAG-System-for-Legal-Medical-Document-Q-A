@@ -1,11 +1,14 @@
+
 import os
 from pathlib import Path
 from groq import Groq
 from dotenv import load_dotenv
 
 from src.prompt_templates import LEGAL_PROMPT, MEDICAL_PROMPT
+
+
 # -----------------------
-# Load .env
+# Load Environment
 # -----------------------
 env_path = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(env_path)
@@ -13,7 +16,9 @@ load_dotenv(env_path)
 API_KEY = os.getenv("GROQ_API_KEY")
 
 if not API_KEY:
-    raise ValueError("GROQ_API_KEY not found in .env")
+    raise ValueError(
+        "GROQ_API_KEY not found in environment or Streamlit Secrets."
+    )
 
 
 # -----------------------
@@ -23,17 +28,34 @@ client = Groq(api_key=API_KEY)
 
 MODEL = "openai/gpt-oss-20b"
 
+
 # -----------------------
 # Build Context
 # -----------------------
 def build_context(chunks):
 
-    context = ""
+    context = []
 
     for c in chunks:
-        context += f"{c['text']}\n(Source: {c['source']}, Page {c['page']})\n\n"
 
-    return context
+        if not isinstance(c, dict):
+            continue
+
+        text = c.get("text") or ""
+        source = c.get("source") or "Unknown Document"
+
+        page = c.get("page")
+        if page is None:
+            page = "Unknown Page"
+
+        if not text.strip():
+            continue
+
+        context.append(
+            f"{text}\n(Source: {source}, Page {page})"
+        )
+
+    return "\n\n".join(context)
 
 
 # -----------------------
@@ -42,23 +64,46 @@ def build_context(chunks):
 def generate_answer(question, retrieved_chunks, domain_mode):
 
     # No results guard
-    if not retrieved_chunks or retrieved_chunks[0] == "Not enough information found":
+    if not retrieved_chunks:
         return "The document does not contain information about this."
 
-    context = build_context(retrieved_chunks)
+    # Handle invalid retrieval results
+    if isinstance(retrieved_chunks, str):
+        return "The document does not contain information about this."
+
+    valid_chunks = [
+        chunk for chunk in retrieved_chunks
+        if isinstance(chunk, dict)
+        and isinstance(chunk.get("text"), str)
+        and chunk["text"].strip()
+    ]
+
+    if not valid_chunks:
+        return "No relevant information found in the document."
+
+    # Build document context
+    context = build_context(valid_chunks)
+
+    if not context.strip():
+        return "No relevant document context is available."
+
 
     # -----------------------
-    # Select prompt based on domain
+    # Select Domain Prompt
     # -----------------------
     if domain_mode == "Legal":
+
         prompt_template = LEGAL_PROMPT
 
     elif domain_mode == "Medical":
+
         prompt_template = MEDICAL_PROMPT
 
     else:
-        # fallback
-        doc_type = retrieved_chunks[0].get("doc_type", "legal")
+
+        doc_type = str(
+            valid_chunks[0].get("doc_type", "legal")
+        ).lower()
 
         if doc_type == "medical":
             prompt_template = MEDICAL_PROMPT
@@ -66,6 +111,9 @@ def generate_answer(question, retrieved_chunks, domain_mode):
             prompt_template = LEGAL_PROMPT
 
 
+    # -----------------------
+    # Format Prompt
+    # -----------------------
     prompt = prompt_template.format(
         context=context,
         question=question
@@ -80,7 +128,10 @@ def generate_answer(question, retrieved_chunks, domain_mode):
         messages=[
             {
                 "role": "system",
-                "content": "Answer only from the given document context."
+                "content": (
+                    "Answer only from the given document context. "
+                    "Do not invent information or source citations."
+                )
             },
             {
                 "role": "user",
@@ -90,4 +141,6 @@ def generate_answer(question, retrieved_chunks, domain_mode):
         temperature=0
     )
 
-    return response.choices[0].message.content
+    answer = response.choices[0].message.content
+
+    return answer or "Unable to generate an answer."
