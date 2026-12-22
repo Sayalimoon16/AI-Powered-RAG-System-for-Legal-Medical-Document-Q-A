@@ -1,9 +1,9 @@
-
 import sys
 import os
 import hashlib
 import logging
 import tempfile
+from threading import Lock
 from io import BytesIO
 from pathlib import Path
 
@@ -14,9 +14,6 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
 
 import streamlit as st
-from gtts import gTTS
-from streamlit_mic_recorder import mic_recorder
-import whisper
 
 from src.ingestion import extract_pdf_text
 from src.chunker_data import chunk_documents
@@ -45,6 +42,10 @@ validate_env()
 FAISS_PATH = BASE_DIR / "output" / "faiss_indexes"
 FAISS_PATH.mkdir(parents=True, exist_ok=True)
 
+MAX_PDF_BYTES = 10 * 1024 * 1024
+MAX_CHUNKS = 1000
+MAX_HISTORY_MESSAGES = 20
+
 
 # ------------------------
 # CACHE AI MODELS
@@ -56,10 +57,14 @@ def get_embedding_model():
 
 @st.cache_resource
 def get_speech_model():
-    return whisper.load_model("base", device="cpu")
+    import whisper
+    return whisper.load_model("tiny", device="cpu")
 
 
-model = get_embedding_model()
+@st.cache_resource
+def get_index_build_lock():
+    # The existing index writer uses a shared output directory.
+    return Lock()
 
 
 # ------------------------
@@ -116,6 +121,8 @@ with st.sidebar:
         type=["pdf"]
     )
 
+    st.caption("Demo only: use sample PDFs, not confidential documents. Max 10 MB.")
+
     domain_mode = st.selectbox(
         "Select Domain",
         ["Auto-Detect", "Legal", "Medical"]
@@ -158,6 +165,11 @@ with st.sidebar:
 # PROCESS PDF
 # ------------------------
 if uploaded_file is not None:
+
+    if uploaded_file.size > MAX_PDF_BYTES:
+        reset_document()
+        st.error("Please upload a PDF of 10 MB or less.")
+        st.stop()
 
     file_bytes = uploaded_file.getvalue()
 
@@ -203,12 +215,18 @@ if uploaded_file is not None:
                 if not chunks:
                     raise ValueError("No document chunks found.")
 
-                build_domain_indexes(chunks)
+                if len(chunks) > MAX_CHUNKS:
+                    st.warning("This document is too large for the demo. Please upload a shorter PDF.")
+                    st.stop()
 
-                index, metadata, chunk_ids = load_index(
-                    str(FAISS_PATH),
-                    "combined_index"
-                )
+                # Serialize build + load within this process to reduce
+                # concurrent writes to the existing shared FAISS path.
+                with get_index_build_lock():
+                    build_domain_indexes(chunks)
+                    index, metadata, chunk_ids = load_index(
+                        str(FAISS_PATH),
+                        "combined_index"
+                    )
 
                 if index is None:
                     raise ValueError("FAISS index could not be loaded.")
@@ -288,6 +306,8 @@ for msg in st.session_state.messages:
 voice_question = None
 
 if enable_voice and st.session_state.doc_loaded:
+
+    from streamlit_mic_recorder import mic_recorder
 
     st.subheader("🎤 Voice Question")
 
@@ -404,7 +424,7 @@ if question and question.strip():
                     st.session_state.index,
                     st.session_state.metadata,
                     st.session_state.chunk_ids,
-                    model,
+                    get_embedding_model(),
                     k=5,
                     doc_type=(
                         domain_mode.lower()
@@ -450,6 +470,8 @@ if question and question.strip():
                 "content": answer,
                 "sources": valid_results[:3]
             })
+
+            st.session_state.messages = st.session_state.messages[-MAX_HISTORY_MESSAGES:]
 
 
             # ------------------------
@@ -505,6 +527,8 @@ if question and question.strip():
             if enable_audio_output and answer:
 
                 try:
+
+                    from gtts import gTTS
 
                     tts = gTTS(text=answer, lang="en")
 
